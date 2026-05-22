@@ -33,7 +33,9 @@ machine.
 ## Conventions (don't break these)
 
 - **No host ports.** Dokploy publishes container ports past the host firewall, so
-  any `ports:` entry is internet-facing. Expose via the **Domains** tab (Traefik).
+  any `ports:` entry is internet-facing. Expose via **Traefik labels** in
+  `docker-compose.yml` (host from `${SERVICE_DOMAIN}`). Use one routing method —
+  these labels **or** Dokploy's Domains tab (which guesses port 3000), not both.
 - **Pin image tags** (no `:latest`) — reproducible across machines and time.
 - **Nothing machine-specific in git** — no domains, secrets, or machine names.
   Everything that varies comes from env set in Dokploy; reference it as `${VAR}`.
@@ -48,18 +50,22 @@ machine.
 1. **Create → Compose** service in a project.
 2. **Source** = this repo (Git provider or HTTPS URL), **Branch** `main`,
    **Compose Path** `docker-compose.yml`.
-3. **Environment** = the vars from `.env.example`, with real values (secrets here,
-   not in git).
-4. **Domains** → add `‹name›.‹your-domain›`, target service **`app`**, the port
-   from `expose:`, **HTTPS = Let's Encrypt**.
-5. **Deploy.** Auto-deploy on push is on by default.
+3. **Environment** = the vars from `.env.example` with real values — including
+   `SERVICE_DOMAIN` (the host) and `SERVICE_NAME` (a unique router id). Secrets go
+   here too, never in git.
+4. **Deploy.** The Traefik labels route the domain and auto-issue a Let's Encrypt
+   cert (HTTP-01) within ~30–60s. For Compose you do **not** use the Domains tab.
+   Auto-deploy on push is on by default.
 
 ## New-service checklist
 
 - [ ] Repo named `svc-<name>`; this README adapted to the service.
 - [ ] `docker-compose.yml`: real **pinned** image (or `build: .`), correct
       `expose:` port, required `${ENV}` mapped, memory limit tuned, healthcheck set.
+- [ ] Traefik labels present; `loadbalancer.server.port` matches `expose`;
+      `SERVICE_NAME` unique on the target machine.
 - [ ] No `ports:` anywhere.
-- [ ] `.env.example` lists every env var (secrets included, values blank).
+- [ ] `.env.example` lists every env var incl. `SERVICE_DOMAIN`/`SERVICE_NAME`
+      (secrets included, values blank).
 - [ ] If config files are needed: `config/` + `Dockerfile` (`build: .`); else both deleted.
 - [ ] Deployed on Dokploy with domain + HTTPS; verified only 443 is public.

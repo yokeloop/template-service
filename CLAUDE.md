@@ -31,8 +31,10 @@ crossing that seam; real values never enter git.
 
 - **No `ports:` anywhere.** Dokploy publishes container ports straight past the
   host firewall, so any `ports:` mapping becomes internet-facing. Expose a service
-  by putting its `expose:` port into Dokploy → Domains (Traefik routes to it). This
-  is the most consequential rule — a stray `ports:` silently opens the box.
+  with **Traefik labels** (see `docker-compose.yml`) whose host is `${SERVICE_DOMAIN}`.
+  Use **one** routing method per service — these labels **or** Dokploy's Domains tab
+  (which guesses the port, usually 3000), never both, or you get duplicate routers.
+  This is the most consequential rule — a stray `ports:` silently opens the box.
 - **Pin image tags** — never `:latest`. Reproducible across machines and over time.
 - **Nothing machine-specific in git** — no domains, secret values, or machine
   names. If it varies per deployment, it comes from `${VAR}` set in Dokploy.
