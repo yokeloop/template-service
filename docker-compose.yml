@@ -4,7 +4,9 @@
 # Keep these rules — they are what make the blueprint portable & safe:
 #   • NO host ports. Dokploy publishes container ports straight past the host
 #     firewall, so anything you `ports:`-publish becomes public. Expose the app
-#     through the Dokploy → Domains tab (Traefik) instead.
+#     via the Traefik labels below (host from ${SERVICE_DOMAIN}). Use ONE routing
+#     method — these labels OR Dokploy's Domains tab (which guesses port 3000), not
+#     both, or you get duplicate routers (one pointing at the wrong port → 502).
 #   • Pin image tags (never :latest) so deploys are reproducible across machines.
 #   • Everything machine-specific (domain, secrets, limits) comes from env set in
 #     Dokploy, not from this file. Reference it as ${VAR}.
@@ -18,10 +20,10 @@ services:
     # build: .              # use instead of `image:` to build the local Dockerfile
     restart: unless-stopped
 
-    # Container port the app listens on — put THIS number in Dokploy → Domains.
-    # Stays on the docker network only; never add a `ports:` mapping here.
+    # Container port the app listens on (used by the Traefik label
+    # loadbalancer.server.port below). Stays on the docker network; never `ports:`.
     expose:
-      - "8080"              # TODO: set to your app's port
+      - "8080"              # TODO: set to your app's port (and match it below)
 
     environment:
       # TODO: map the vars your service needs; values come from Dokploy → Environment.
@@ -40,6 +42,24 @@ services:
     #   interval: 30s
     #   timeout: 5s
     #   retries: 5
+
+    # Traefik routing — Dokploy does NOT auto-wire Compose, so the labels live here.
+    # Host comes from ${SERVICE_DOMAIN} (Dokploy env) → blueprint stays machine-agnostic.
+    # websecure's default certResolver issues the Let's Encrypt cert. SERVICE_NAME
+    # must be unique per machine. Set the loadbalancer port = your `expose` port.
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${SERVICE_NAME}.rule=Host(`${SERVICE_DOMAIN}`)
+      - traefik.http.routers.${SERVICE_NAME}.entrypoints=websecure
+      - traefik.http.routers.${SERVICE_NAME}.tls.certresolver=letsencrypt
+      - traefik.http.routers.${SERVICE_NAME}.service=${SERVICE_NAME}   # explicit → no auto-link ambiguity
+      - traefik.http.services.${SERVICE_NAME}.loadbalancer.server.port=8080   # TODO: match expose
+      # HTTP → HTTPS redirect
+      - traefik.http.routers.${SERVICE_NAME}-web.rule=Host(`${SERVICE_DOMAIN}`)
+      - traefik.http.routers.${SERVICE_NAME}-web.entrypoints=web
+      - traefik.http.routers.${SERVICE_NAME}-web.service=${SERVICE_NAME}
+      - traefik.http.routers.${SERVICE_NAME}-web.middlewares=${SERVICE_NAME}-redirect
+      - traefik.http.middlewares.${SERVICE_NAME}-redirect.redirectscheme.scheme=https
 
     networks:
       - dokploy-network    # required: lets Traefik reach this service
