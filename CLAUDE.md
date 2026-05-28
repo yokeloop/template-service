@@ -29,12 +29,19 @@ crossing that seam; real values never enter git.
 
 ## Hard conventions (these are constraints, not preferences)
 
-- **No `ports:` anywhere.** Dokploy publishes container ports straight past the
-  host firewall, so any `ports:` mapping becomes internet-facing. Expose a service
-  with **Traefik labels** (see `docker-compose.yml`) whose host is `${SERVICE_DOMAIN}`.
-  Use **one** routing method per service — these labels **or** Dokploy's Domains tab
-  (which guesses the port, usually 3000), never both, or you get duplicate routers.
-  This is the most consequential rule — a stray `ports:` silently opens the box.
+- **HTTP via Traefik only — no `ports:` for it.** Dokploy publishes container
+  ports straight past the host firewall, so any `ports:` mapping becomes
+  internet-facing. Expose an HTTP service with **Traefik labels** (see
+  `docker-compose.yml`) whose host is `${SERVICE_DOMAIN}`. Use **one** routing
+  method per service — these labels **or** Dokploy's Domains tab (which guesses
+  the port, usually 3000), never both, or you get duplicate routers. A stray
+  `ports:` on an HTTP service silently opens the box.
+- **Raw TCP (a database) is the one allowed `ports:` exception.** Traefik proxies
+  HTTP only, so a service like Postgres that external clients must reach has no
+  Traefik route — publish a **parameterised** host port (`${DB_PUBLIC_PORT}:5432`)
+  instead. That port *is* internet-facing (Docker DNAT bypasses the firewall), so
+  it is only acceptable with a **strong password + a host-side fail2ban jail**.
+  Keep it private (no `ports:`) unless an outside client genuinely needs it.
 - **Pin image tags** — never `:latest`. Reproducible across machines and over time.
 - **Nothing machine-specific in git** — no domains, secret values, or machine
   names. If it varies per deployment, it comes from `${VAR}` set in Dokploy.
@@ -68,4 +75,5 @@ docker compose config        # validates compose syntax and resolves ${VAR}
 ```
 
 The real verification is the New-service checklist in `README.md` — in particular,
-confirming no `ports:` exist and that only 443 is publicly reachable after deploy.
+confirming the only `ports:` (if any) is a deliberate raw-TCP one, and that only
+443 (plus any such DB port) is publicly reachable after deploy.

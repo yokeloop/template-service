@@ -2,11 +2,16 @@
 # <SERVICE> — deployment blueprint, deployed from git via Dokploy.
 #
 # Keep these rules — they are what make the blueprint portable & safe:
-#   • NO host ports. Dokploy publishes container ports straight past the host
-#     firewall, so anything you `ports:`-publish becomes public. Expose the app
-#     via the Traefik labels below (host from ${SERVICE_DOMAIN}). Use ONE routing
-#     method — these labels OR Dokploy's Domains tab (which guesses port 3000), not
-#     both, or you get duplicate routers (one pointing at the wrong port → 502).
+#   • HTTP is exposed via Traefik ONLY — never a `ports:` mapping. Dokploy
+#     publishes container ports straight past the host firewall, so any `ports:`
+#     entry becomes internet-facing. Route the app via the Traefik labels below
+#     (host from ${SERVICE_DOMAIN}). Use ONE routing method — these labels OR
+#     Dokploy's Domains tab (which guesses port 3000), not both, or you get
+#     duplicate routers (one pointing at the wrong port → 502).
+#   • Raw TCP (e.g. a database) is the one allowed exception: Traefik can't proxy
+#     it, so publish a PARAMETERISED host port (`${DB_PUBLIC_PORT}:5432`). It IS
+#     internet-facing (Docker DNAT bypasses the host firewall) → guard it with a
+#     strong password + a host-side fail2ban jail. See the db block below.
 #   • Pin image tags (never :latest) so deploys are reproducible across machines.
 #   • Everything machine-specific (domain, secrets, limits) comes from env set in
 #     Dokploy, not from this file. Reference it as ${VAR}.
@@ -19,6 +24,9 @@ services:
     image: REPLACE_ME/IMAGE:1.0.0
     # build: .              # use instead of `image:` to build the local Dockerfile
     restart: unless-stopped
+
+    # Some images need a flag to start (config path, mode, …). Uncomment + set.
+    # command: ["--config=/etc/app/config.yaml"]
 
     # Container port the app listens on (used by the Traefik label
     # loadbalancer.server.port below). Stays on the docker network; never `ports:`.
@@ -36,12 +44,14 @@ services:
         limits:
           memory: 512M
 
-    # TODO: a real healthcheck lets Dokploy/Traefik know the app is ready.
-    # healthcheck:
-    #   test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
-    #   interval: 30s
-    #   timeout: 5s
-    #   retries: 5
+    # A healthcheck lets Dokploy/Traefik know the app is ready. Adjust the probe
+    # to your image (curl / wget / python3) and the port+path to match `expose`.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
     # Traefik routing — Dokploy does NOT auto-wire Compose, so the labels live here.
     # Host comes from ${SERVICE_DOMAIN} (Dokploy env) → blueprint stays machine-agnostic.
@@ -65,7 +75,10 @@ services:
       - dokploy-network    # required: lets Traefik reach this service
       # - internal         # uncomment if you add the private db below
 
-  # ── Optional private datastore (uncomment + adapt) ──────────────────────────
+  # ── Optional private datastore + cache (uncomment + adapt) ──────────────────
+  # Stamp this for a DB-backed service. db + redis stay on `internal` (off
+  # dokploy-network → Traefik can't reach them); the app service must also join
+  # `internal` (uncomment its line above) to reach them by name (db:5432, redis:6379).
   # db:
   #   image: postgres:16.4          # pin it
   #   restart: unless-stopped
@@ -73,6 +86,12 @@ services:
   #     POSTGRES_USER: ${POSTGRES_USER}
   #     POSTGRES_DB: ${POSTGRES_DB}
   #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  #   # Raw TCP can't go through Traefik. ONLY if external clients must connect,
+  #   # publish a PARAMETERISED host port — it's internet-facing (Docker DNAT
+  #   # bypasses the firewall), so pair it with a strong password + fail2ban.
+  #   # Drop this `ports:` block to keep the db private to the stack.
+  #   ports:
+  #     - "${DB_PUBLIC_PORT:-5432}:5432"
   #   volumes:
   #     - db-data:/var/lib/postgresql/data
   #   networks:
@@ -81,6 +100,26 @@ services:
   #     resources:
   #       limits:
   #         memory: 1G
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #
+  # redis:
+  #   image: redis:7.4-alpine       # pin it
+  #   restart: unless-stopped
+  #   networks:
+  #     - internal                  # private cache — never published
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         memory: 128M
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
 
 # volumes:
 #   db-data:
@@ -88,4 +127,4 @@ services:
 networks:
   dokploy-network:
     external: true                  # created by Dokploy — do not redefine
-  # internal:                       # uncomment alongside the db service
+  # internal:                       # uncomment alongside the db/redis services

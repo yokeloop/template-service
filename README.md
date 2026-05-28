@@ -32,10 +32,15 @@ machine.
 
 ## Conventions (don't break these)
 
-- **No host ports.** Dokploy publishes container ports past the host firewall, so
-  any `ports:` entry is internet-facing. Expose via **Traefik labels** in
-  `docker-compose.yml` (host from `${SERVICE_DOMAIN}`). Use one routing method —
-  these labels **or** Dokploy's Domains tab (which guesses port 3000), not both.
+- **HTTP via Traefik only — no host ports for it.** Dokploy publishes container
+  ports past the host firewall, so any `ports:` entry is internet-facing. Expose
+  HTTP via **Traefik labels** in `docker-compose.yml` (host from `${SERVICE_DOMAIN}`).
+  Use one routing method — these labels **or** Dokploy's Domains tab (which guesses
+  port 3000), not both.
+- **Raw TCP (a DB) is the one allowed host-port exception** — Traefik can't proxy
+  it. Publish a **parameterised** port (`${DB_PUBLIC_PORT}:5432`); it's
+  internet-facing, so require a strong password + host-side fail2ban. Otherwise
+  keep datastores private (no `ports:`).
 - **Pin image tags** (no `:latest`) — reproducible across machines and time.
 - **Nothing machine-specific in git** — no domains, secrets, or machine names.
   Everything that varies comes from env set in Dokploy; reference it as `${VAR}`.
@@ -64,8 +69,10 @@ machine.
       `expose:` port, required `${ENV}` mapped, memory limit tuned, healthcheck set.
 - [ ] Traefik labels present; `loadbalancer.server.port` matches `expose`;
       `SERVICE_NAME` unique on the target machine.
-- [ ] No `ports:` anywhere.
+- [ ] No `ports:` on HTTP services; the only `ports:` (if any) is a deliberate
+      raw-TCP one (parameterised + strong password + fail2ban planned).
 - [ ] `.env.example` lists every env var incl. `SERVICE_DOMAIN`/`SERVICE_NAME`
       (secrets included, values blank).
 - [ ] If config files are needed: `config/` + `Dockerfile` (`build: .`); else both deleted.
-- [ ] Deployed on Dokploy with domain + HTTPS; verified only 443 is public.
+- [ ] Deployed on Dokploy with domain + HTTPS; verified only 443 (plus any
+      deliberate DB port) is public.
