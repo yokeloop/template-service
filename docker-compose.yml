@@ -46,8 +46,11 @@ services:
 
     # A healthcheck lets Dokploy/Traefik know the app is ready. Adjust the probe
     # to your image (curl / wget / python3) and the port+path to match `expose`.
+    # Probe 127.0.0.1, NOT localhost: localhost resolves to ::1 (IPv6) first, and if the
+    # app only binds IPv4 the probe fails → container unhealthy → Traefik silently drops
+    # it (no router, default cert, 404). 127.0.0.1 sidesteps the IPv4/IPv6 ambiguity.
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 5
