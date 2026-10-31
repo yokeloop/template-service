@@ -17,5 +17,5 @@ on:
 
 jobs:
   notify:
-    uses: yokeloop/.github/.github/workflows/mattermost-notify.yml@main
+    uses: yokeloop/.github/.github/workflows/telegram-notify.yml@main
     secrets: inherit
