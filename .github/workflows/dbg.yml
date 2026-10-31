@@ -1,0 +1,10 @@
+name: dbg
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    env:
+      X: ${{ secrets.MATTERMOST_GITHUB_WEBHOOK }}
+      Y: ${{ secrets.TELEGRAM_TO }}
+    steps:
+      - run: echo "x=${#X} y=${#Y}"
